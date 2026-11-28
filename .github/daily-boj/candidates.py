@@ -76,8 +76,10 @@ def profile_appearance(client_id, client_secret):
     badge = profile["badge"]
     return {
         "tier": {"name": tier_name, "imageUrl": f"https://cdn.solved.ac/assets/tier/{icon}.svg"},
-        "background": {"name": background["displayName"], "imageUrl": background["backgroundImageUrl"]}
-        if background else None,
+        "background": {
+            "name": background["displayName"], "imageUrl": background["backgroundImageUrl"],
+            "preview": background["thumbnailPlaceholder"],
+        } if background else None,
         "badge": {"name": badge["name"], "imageUrl": badge["imageUrl"]} if badge else None,
     }
 

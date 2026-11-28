@@ -18,6 +18,10 @@ from candidates import USER_AGENT, candidates, profile_appearance, solved_at
 
 
 KST = timezone(timedelta(hours=9))
+PROFILE_ASSETS = {
+    "https://cdn.solved.ac/assets/tier/tsp.svg": "tier-e1ae9069314e.svg",
+    "https://cdn.solved.ac/profile-bg/8dd4d11bb8452a56af9c377be652203d.png": "background-e310bb57ded5.png",
+}
 
 
 class Submission(NamedTuple):
@@ -130,7 +134,14 @@ def publish_profile(output, client_id, secret):
         item = profile[field]
         if item is None:
             continue
-        request = Request(item["imageUrl"], headers={"User-Agent": USER_AGENT})
+        image_url = item["imageUrl"]
+        preview = item.pop("preview", None)
+        if image_url in PROFILE_ASSETS:
+            filename = PROFILE_ASSETS[image_url]
+            shutil.copyfile(Path(__file__).with_name("profile-assets") / filename, output / filename)
+            item["imageUrl"] = filename
+            continue
+        request = Request(image_url, headers={"User-Agent": USER_AGENT})
         try:
             with urlopen(request, timeout=12) as response:
                 media_type = response.headers.get_content_type()
@@ -140,7 +151,7 @@ def publish_profile(output, client_id, secret):
                 image = response.read()
         except (OSError, HTTPException, ValueError) as error:
             print(f"프로필 이미지({field})를 불러오지 못했습니다: {error}")
-            item["imageUrl"] = None
+            item["imageUrl"] = preview
             continue
         filename = f"{field}-{sha256(image).hexdigest()[:12]}{extension}"
         (output / filename).write_bytes(image)
