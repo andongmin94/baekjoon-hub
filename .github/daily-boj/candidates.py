@@ -9,6 +9,7 @@ from urllib.request import Request, urlopen
 
 
 API_URL = "https://solved.ac/api/v4"
+USER_AGENT = "baekjoon-hub-daily/1.0 (+https://github.com/andongmin94/baekjoon-hub)"
 HANDLE = "andongmin94"
 QUERY = f"lang:ko oj:boj -solved_by:{HANDLE} tier:b5..r1"
 
@@ -18,7 +19,7 @@ def _get_json(client_id, client_secret, path, params):
         raise ValueError("GitHub Actions에 SOLVED_AC_CLIENT_ID와 SOLVED_AC_CLIENT_SECRET을 등록해 주세요.")
     request = Request(f"{API_URL}/{path}?{urlencode(params)}", headers={
         "Accept": "application/json",
-        "User-Agent": "baekjoon-hub-daily/1.0 (+https://github.com/andongmin94/baekjoon-hub)",
+        "User-Agent": USER_AGENT,
     })
     request.add_unredirected_header("x-client-id", client_id)
     request.add_unredirected_header("x-client-secret", client_secret)
@@ -53,6 +54,31 @@ def _boj_ids(problem):
         int(entry["problemId"])
         for entry in problem["judgeIds"]
         if entry["ojId"] == "boj" and entry["problemId"].isdecimal()
+    }
+
+
+def profile_appearance(client_id, client_secret):
+    profile = _get_json(client_id, client_secret, f"users/{HANDLE}", {"lang": "ko"})
+    level = profile["tier"] or 0
+    icon = f"t{level:02d}"
+    if level == 0:
+        tier_name = "Unrated"
+        if profile["rating"] > 0:
+            tier_name, icon = "Novice", "tsp"
+    elif level == 31:
+        tier_name = "Master"
+    else:
+        group, rank = divmod(level - 1, 5)
+        groups = ("Bronze", "Silver", "Gold", "Platinum", "Diamond", "Ruby")
+        ranks = ("V", "IV", "III", "II", "I")
+        tier_name = f"{groups[group]} {ranks[rank]}"
+    background = profile["background"]
+    badge = profile["badge"]
+    return {
+        "tier": {"name": tier_name, "imageUrl": f"https://cdn.solved.ac/assets/tier/{icon}.svg"},
+        "background": {"name": background["displayName"], "imageUrl": background["backgroundImageUrl"]}
+        if background else None,
+        "badge": {"name": badge["name"], "imageUrl": badge["imageUrl"]} if badge else None,
     }
 
 

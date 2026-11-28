@@ -16,6 +16,15 @@
     }
     body { margin: 0; padding: 16vh 20px 2rem; }
     main { max-width: 30rem; margin: 0 auto; }
+    .profile { margin-bottom: 1.4rem; }
+    .profile-background {
+      display: block; width: 100%; aspect-ratio: 3 / 1; object-fit: cover;
+      border-radius: .35rem;
+    }
+    .profile-items { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
+    .profile-background:not([hidden]) + .profile-items:not(:empty) { margin-top: .55rem; }
+    .profile-item { display: inline-flex; align-items: center; gap: .4rem; font-size: .9rem; }
+    .profile-icon { width: 1.4rem; height: 1.4rem; object-fit: contain; }
     h1 { margin: 0; font-size: 1.75rem; line-height: 1.25; font-weight: 400; }
     p { margin: .65rem 0; word-break: keep-all; }
     nav { display: grid; gap: .4rem; justify-items: start; }
@@ -55,6 +64,10 @@
 </head>
 <body>
   <main>
+    <div id="profile" class="profile" hidden>
+      <img id="profile-background" class="profile-background" alt="" hidden>
+      <div id="profile-items" class="profile-items"></div>
+    </div>
     <h1 id="heading">오늘의 백준</h1>
     <p id="status" role="status">오늘의 추천을 확인하고 있어요.</p>
     <a id="extra" class="primary" hidden>다음 문제 풀기</a>
@@ -84,6 +97,32 @@
       const shiftedTime = new Date(Date.now() - 6 * 60 * 60 * 1000);
       const parts = Object.fromEntries(date.formatToParts(shiftedTime).map(({type, value}) => [type, value]));
       return [parts.year, parts.month, parts.day].join('-');
+    }
+
+    function showProfile(profile) {
+      if (!profile) return;
+      const cover = document.getElementById('profile-background');
+      if (profile.background?.imageUrl) {
+        cover.src = profile.background.imageUrl;
+        cover.alt = profile.background.name || 'solved.ac 프로필 배경';
+        cover.hidden = false;
+      }
+      const items = document.getElementById('profile-items');
+      for (const item of [profile.tier, profile.badge]) {
+        if (!item) continue;
+        const detail = document.createElement('span');
+        detail.className = 'profile-item';
+        if (item.imageUrl) {
+          const icon = document.createElement('img');
+          icon.className = 'profile-icon';
+          icon.alt = '';
+          icon.src = item.imageUrl;
+          detail.append(icon);
+        }
+        detail.append(item.name);
+        items.append(detail);
+      }
+      document.getElementById('profile').hidden = cover.hidden && !items.childElementCount;
     }
 
     function showRecap(recap, today, currentId) {
@@ -132,6 +171,7 @@
         if (data.rule === 'until-solved' && nextDay !== undefined) {
           document.getElementById('heading').textContent = '오늘 문제는 이미 풀었어요';
           problemLink.hidden = true;
+          showProfile(data.profile);
           showRecap(data.recap, today, id);
           const extraId = data.picks[nextDay];
           if (Number.isSafeInteger(extraId) && extraId > 0 && extraId !== id) {

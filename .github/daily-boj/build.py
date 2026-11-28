@@ -1,7 +1,10 @@
 """Build the shared bookmark from the repository and the last published picks."""
 
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
+from http.client import HTTPException
 import json
+from mimetypes import guess_extension
 import os
 from pathlib import Path
 import re
@@ -9,9 +12,9 @@ import shutil
 import subprocess
 from typing import NamedTuple
 from urllib.error import HTTPError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
-from candidates import candidates, solved_at
+from candidates import USER_AGENT, candidates, profile_appearance, solved_at
 
 
 KST = timezone(timedelta(hours=9))
@@ -115,6 +118,36 @@ def daily_plan(today, previous, eligible, get_completion):
     return picks
 
 
+def publish_profile(output, client_id, secret):
+    try:
+        profile = profile_appearance(client_id, secret)
+    except ValueError as error:
+        print(f"프로필을 불러오지 못했습니다: {error}")
+        return None
+
+    # Serve the images from Pages because browsers block direct CDN embeds.
+    for field in ("background", "tier", "badge"):
+        item = profile[field]
+        if item is None:
+            continue
+        request = Request(item["imageUrl"], headers={"User-Agent": USER_AGENT})
+        try:
+            with urlopen(request, timeout=12) as response:
+                media_type = response.headers.get_content_type()
+                extension = guess_extension(media_type)
+                if not media_type.startswith("image/") or not extension:
+                    raise ValueError(f"unexpected image type {media_type}")
+                image = response.read()
+        except (OSError, HTTPException, ValueError) as error:
+            print(f"프로필 이미지({field})를 불러오지 못했습니다: {error}")
+            item["imageUrl"] = None
+            continue
+        filename = f"{field}-{sha256(image).hexdigest()[:12]}{extension}"
+        (output / filename).write_bytes(image)
+        item["imageUrl"] = filename
+    return profile
+
+
 def main():
     now = datetime.now(KST)
     today = recommendation_day(now)
@@ -130,6 +163,9 @@ def main():
             "recap": recap_for_day(submissions, today)}
     output = Path("_site")
     output.mkdir(exist_ok=True)
+    profile = publish_profile(output, client_id, secret)
+    if profile is not None:
+        data["profile"] = profile
     shutil.copyfile(source / "index.html", output / "index.html")
     (output / "picks.json").write_text(
         json.dumps(data, ensure_ascii=False),
