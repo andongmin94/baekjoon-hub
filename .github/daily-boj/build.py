@@ -51,21 +51,13 @@ def solved_in_repository():
 
 
 def recap_for_day(submissions, today):
-    first_day = today - timedelta(days=6)
-    week = [0] * 7
-    records = []
-    for pid, sub in submissions.items():
-        if sub is None:
-            continue
-        day = recommendation_day(sub.at)
-        if first_day <= day <= today:
-            week[(day - first_day).days] += 1
-        if day == today:
-            records.append((pid, sub))
+    records = [
+        (pid, sub) for pid, sub in submissions.items()
+        if sub is not None and recommendation_day(sub.at) == today
+    ]
     records.sort(key=lambda item: item[1].at, reverse=True)
     return {
         "day": today.isoformat(),
-        "week": week,
         "solved": [{"id": pid, "title": sub.title} for pid, sub in records],
     }
 
