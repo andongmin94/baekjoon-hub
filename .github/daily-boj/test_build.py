@@ -53,7 +53,8 @@ class DailyPlanTest(unittest.TestCase):
 
 
 def problem(pid, level, solvers, official=True):
-    return {"problemId": pid, "level": level, "solvedUserCount": solvers, "official": official,
+    return {"problemId": pid, "level": level, "solvedUserCount": solvers,
+            "givesNoRating": not official, "noRatingReasons": [] if official else ["extra"],
             "judgeIds": [{"ojId": "boj", "problemId": str(pid)}]}
 
 

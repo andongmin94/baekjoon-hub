@@ -108,7 +108,7 @@ def solved_at(client_id, client_secret, problem_id):
 def candidates(client_id, client_secret, solved):
     """Map eligible BOJ IDs in the lowest remaining tier to their solver counts.
 
-    Also return the unofficial (BOJ 번외) IDs seen on the way. BOJ lists their
+    Also return the unratable IDs seen on the way, which include BOJ 번외. BOJ lists their
     solves apart from 맞은 문제 and solved.ac never marks them solved, so a
     solve could only be noticed through a BaekjoonHub upload.
     """
@@ -127,11 +127,13 @@ def candidates(client_id, client_secret, solved):
             if minimum_level is not None and level > minimum_level:
                 return eligible, unofficial
             boj_ids = _boj_ids(problem)
-            if "official" not in problem and not reported_missing_field:
-                print("solved.ac 문제 정보에 official 필드가 없어 번외 문제를 거를 수 없습니다: "
+            if "givesNoRating" not in problem and not reported_missing_field:
+                print("solved.ac 문제 정보에 givesNoRating 필드가 없어 번외 문제를 거를 수 없습니다: "
                       + ", ".join(sorted(problem)))
                 reported_missing_field = True
-            if problem.get("official") is False:
+            # solved.ac rates no BOJ 번외 problem (help.solved.ac/en/problem/level-unusual).
+            if problem.get("givesNoRating"):
+                print(f"레이팅 불가 문제 {sorted(boj_ids)}를 건너뜁니다: {problem.get('noRatingReasons')}")
                 unofficial.update(boj_ids)
                 continue
             if not boj_ids or not boj_ids.isdisjoint(solved_ids):
