@@ -103,10 +103,13 @@ def daily_plan(today, previous, eligible, get_completion):
     effective = day
     if current is not None:
         if current in eligible:
+            print(f"{current}번은 solved.ac 검색에서 아직 안 푼 문제로 나옵니다.")
             return picks
         completed = get_completion(current)
         if completed is None:
+            print(f"{current}번의 해결 기록을 저장소와 solved.ac 활동 피드에서 찾지 못했습니다.")
             return picks
+        print(f"{current}번 해결 시각: {completed.isoformat()}")
         next_morning = recommendation_day(completed) + timedelta(days=1)
         effective = max(today, next_morning).isoformat()
 
