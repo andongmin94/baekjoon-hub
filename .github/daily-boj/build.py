@@ -96,7 +96,7 @@ def completion_time(problem, submissions, client_id, secret, now):
     return record.at if record is not None else now
 
 
-def daily_plan(today, previous, eligible, get_completion):
+def daily_plan(today, previous, eligible, get_completion, unofficial=frozenset()):
     day = today.isoformat()
     picks = {date: pid for date, pid in previous.items() if date <= day}
     current = picks.get(max(picks, default=""))
@@ -106,12 +106,16 @@ def daily_plan(today, previous, eligible, get_completion):
             print(f"{current}번은 solved.ac 검색에서 아직 안 푼 문제로 나옵니다.")
             return picks
         completed = get_completion(current)
-        if completed is None:
+        if completed is not None:
+            print(f"{current}번 해결 시각: {completed.isoformat()}")
+            next_morning = recommendation_day(completed) + timedelta(days=1)
+            effective = max(today, next_morning).isoformat()
+        elif current in unofficial:
+            # Nothing would ever prove a solve, so replace it from today.
+            print(f"{current}번은 번외 문제라 오늘부터 다른 문제로 바꿉니다.")
+        else:
             print(f"{current}번의 해결 기록을 저장소와 solved.ac 활동 피드에서 찾지 못했습니다.")
             return picks
-        print(f"{current}번 해결 시각: {completed.isoformat()}")
-        next_morning = recommendation_day(completed) + timedelta(days=1)
-        effective = max(today, next_morning).isoformat()
 
     last_used = {pid: date for date, pid in sorted(picks.items())}
     reserved = previous.get(effective)
@@ -169,10 +173,11 @@ def main():
     client_id = os.environ.get("SOLVED_AC_CLIENT_ID", "")
     secret = os.environ.get("SOLVED_AC_CLIENT_SECRET", "")
     submissions = solved_in_repository()
-    eligible = candidates(client_id, secret, submissions)
+    eligible, unofficial = candidates(client_id, secret, submissions)
     previous = previous_picks(os.environ["PAGES_URL"], today)
     picks = daily_plan(today, previous, eligible,
-                       lambda pid: completion_time(pid, submissions, client_id, secret, now))
+                       lambda pid: completion_time(pid, submissions, client_id, secret, now),
+                       unofficial)
     data = {"source": "api", "rule": "until-solved", "picks": picks,
             "recap": recap_for_day(submissions, today)}
     output = Path("_site")

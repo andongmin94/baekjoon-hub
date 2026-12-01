@@ -106,10 +106,17 @@ def solved_at(client_id, client_secret, problem_id):
 
 
 def candidates(client_id, client_secret, solved):
-    """Map eligible BOJ IDs in the lowest remaining tier to their solver counts."""
+    """Map eligible BOJ IDs in the lowest remaining tier to their solver counts.
+
+    Also return the unofficial (BOJ 번외) IDs seen on the way. BOJ lists their
+    solves apart from 맞은 문제 and solved.ac never marks them solved, so a
+    solve could only be noticed through a BaekjoonHub upload.
+    """
     solved_ids = {int(problem_id) for problem_id in solved}
     minimum_level = None
     eligible = {}
+    unofficial = set()
+    reported_missing_field = False
     page = 1
     while True:
         result = _get_json(client_id, client_secret, "problems", {
@@ -118,13 +125,20 @@ def candidates(client_id, client_secret, solved):
         for problem in result["problems"]:
             level = problem["level"]
             if minimum_level is not None and level > minimum_level:
-                return eligible
+                return eligible, unofficial
             boj_ids = _boj_ids(problem)
+            if "official" not in problem and not reported_missing_field:
+                print("solved.ac 문제 정보에 official 필드가 없어 번외 문제를 거를 수 없습니다: "
+                      + ", ".join(sorted(problem)))
+                reported_missing_field = True
+            if problem.get("official") is False:
+                unofficial.update(boj_ids)
+                continue
             if not boj_ids or not boj_ids.isdisjoint(solved_ids):
                 continue
             minimum_level = level
             pid = min(boj_ids)
             eligible[pid] = max(eligible.get(pid, 0), problem["solvedUserCount"])
         if not result["problems"] or page * result["pageSize"] >= result["total"]:
-            return eligible
+            return eligible, unofficial
         page += 1

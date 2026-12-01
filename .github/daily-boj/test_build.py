@@ -4,7 +4,9 @@ from datetime import date, datetime
 from pathlib import Path
 import re
 import unittest
+from unittest import mock
 
+import candidates as candidates_module
 from build import KST, daily_plan
 
 
@@ -34,6 +36,36 @@ class DailyPlanTest(unittest.TestCase):
         again = daily_plan(date(2026, 12, 1), first, {20000: 5, 20001: 5},
                            lambda pid: solved)
         self.assertEqual(again, first)
+
+    def test_unofficial_pick_without_upload_is_replaced_today(self):
+        # solved.ac never marks a BOJ 번외 solve, so the pick would never move.
+        picks = daily_plan(date(2026, 12, 1), self.previous, {20000: 5},
+                           lambda pid: None, unofficial={16647})
+        self.assertEqual(picks["2026-12-01"], 20000)
+        self.assertNotIn("2026-12-02", picks)
+
+    def test_uploaded_unofficial_solve_still_waits_for_next_morning(self):
+        solved = datetime(2026, 12, 1, 9, 25, tzinfo=KST)
+        picks = daily_plan(date(2026, 12, 1), self.previous, {20000: 5},
+                           lambda pid: solved, unofficial={16647})
+        self.assertEqual(picks["2026-12-01"], 16647)
+        self.assertEqual(picks["2026-12-02"], 20000)
+
+
+def problem(pid, level, solvers, official=True):
+    return {"problemId": pid, "level": level, "solvedUserCount": solvers, "official": official,
+            "judgeIds": [{"ojId": "boj", "problemId": str(pid)}]}
+
+
+class CandidatesTest(unittest.TestCase):
+    def test_unofficial_problems_are_never_candidates(self):
+        page = {"problems": [problem(16647, 1, 900, official=False), problem(20000, 1, 50),
+                             problem(30000, 2, 999)],
+                "pageSize": 50, "total": 3}
+        with mock.patch.object(candidates_module, "_get_json", return_value=page):
+            eligible, unofficial = candidates_module.candidates("id", "secret", {})
+        self.assertEqual(eligible, {20000: 50})
+        self.assertEqual(unofficial, {16647})
 
 
 class ScheduleTest(unittest.TestCase):
