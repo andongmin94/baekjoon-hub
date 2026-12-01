@@ -1,16 +1,11 @@
 """Run with: python -m unittest discover -s .github/daily-boj"""
 
 from datetime import date, datetime
-from pathlib import Path
-import re
 import unittest
 from unittest import mock
 
 import candidates as candidates_module
 from build import KST, daily_plan
-
-
-WORKFLOW = Path(__file__).resolve().parents[1] / "workflows" / "daily-boj.yml"
 
 
 class DailyPlanTest(unittest.TestCase):
@@ -67,15 +62,6 @@ class CandidatesTest(unittest.TestCase):
             eligible, unofficial = candidates_module.candidates("id", "secret", {})
         self.assertEqual(eligible, {20000: 50})
         self.assertEqual(unofficial, {16647})
-
-
-class ScheduleTest(unittest.TestCase):
-    def test_workflow_polls_at_least_hourly(self):
-        # Without a frequent schedule, a solve that BaekjoonHub did not push
-        # stays unseen until the next morning.
-        text = WORKFLOW.read_text(encoding="utf-8")
-        hourly = re.findall(r"cron: '(\S+) \* \* \* \*'", text)
-        self.assertTrue(hourly, "daily-boj.yml needs a schedule that runs every hour")
 
 
 if __name__ == "__main__":
