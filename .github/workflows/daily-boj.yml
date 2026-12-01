@@ -2,9 +2,10 @@ name: 오늘의 백준
 on:
   workflow_dispatch:
   schedule:
-    # Stage solves synced overnight, then check again at 06:00 Asia/Seoul.
-    - cron: '40 20 * * *'
-    - cron: '0 21 * * *'
+    # A solve only advances the pick when a build sees it. BaekjoonHub's push
+    # does not always arrive, so poll solved.ac every 30 minutes as well
+    # (this also covers the 05:40 staging run and the 06:00 Asia/Seoul rollover).
+    - cron: '10,40 * * * *'
   push:
     branches: [main]
     paths:
