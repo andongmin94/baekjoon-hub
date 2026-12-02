@@ -9,6 +9,8 @@ from urllib.request import Request, urlopen
 
 
 API_URL = "https://solved.ac/api/v4"
+BOJ_PROBLEM_URL = "https://www.acmicpc.net/problem/"
+PREPARING_LABEL = "problem-label-preparing"
 USER_AGENT = "baekjoon-hub-daily/1.0 (+https://github.com/andongmin94/baekjoon-hub)"
 HANDLE = "andongmin94"
 QUERY = f"lang:ko oj:boj -solved_by:{HANDLE} tier:b5..r1"
@@ -55,6 +57,18 @@ def _boj_ids(problem):
         for entry in problem["judgeIds"]
         if entry["ojId"] == "boj" and entry["problemId"].isdecimal()
     }
+
+
+def is_preparing(problem_id):
+    """Whether BOJ shows the 채점 준비 중 label, which solved.ac does not report."""
+    request = Request(f"{BOJ_PROBLEM_URL}{problem_id}", headers={"User-Agent": USER_AGENT})
+    try:
+        with urlopen(request, timeout=12) as response:
+            page = response.read().decode("utf-8", "replace")
+    except (OSError, HTTPException) as error:
+        print(f"{problem_id}번의 BOJ 문제 페이지를 읽지 못해 채점 준비 중인지 확인하지 못했습니다: {error}")
+        return False
+    return PREPARING_LABEL in page
 
 
 def profile_appearance(client_id, client_secret):
@@ -108,9 +122,10 @@ def solved_at(client_id, client_secret, problem_id):
 def candidates(client_id, client_secret, solved):
     """Map eligible BOJ IDs in the lowest remaining tier to their solver counts.
 
-    Also return the unratable IDs seen on the way, which include BOJ 번외. BOJ lists their
-    solves apart from 맞은 문제 and solved.ac never marks them solved, so a
-    solve could only be noticed through a BaekjoonHub upload.
+    Also return the unpickable IDs seen on the way: unratable ones, which include
+    BOJ 번외 (BOJ lists their solves apart from 맞은 문제 and solved.ac never
+    marks them solved, so a solve could only be noticed through a BaekjoonHub
+    upload), and ones BOJ marks 채점 준비 중, which cannot be submitted.
     """
     solved_ids = {int(problem_id) for problem_id in solved}
     minimum_level = None
@@ -138,8 +153,12 @@ def candidates(client_id, client_secret, solved):
                 continue
             if not boj_ids or not boj_ids.isdisjoint(solved_ids):
                 continue
-            minimum_level = level
             pid = min(boj_ids)
+            if is_preparing(pid):
+                print(f"채점 준비 중인 문제 {pid}번을 건너뜁니다: {problem.get('noRatingWarnings')}")
+                unofficial.update(boj_ids)
+                continue
+            minimum_level = level
             eligible[pid] = max(eligible.get(pid, 0), problem["solvedUserCount"])
         if not result["problems"] or page * result["pageSize"] >= result["total"]:
             return eligible, unofficial

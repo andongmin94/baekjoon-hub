@@ -112,7 +112,7 @@ def daily_plan(today, previous, eligible, get_completion, unofficial=frozenset()
             effective = max(today, next_morning).isoformat()
         elif current in unofficial:
             # Nothing would ever prove a solve, so replace it from today.
-            print(f"{current}번은 번외 문제라 오늘부터 다른 문제로 바꿉니다.")
+            print(f"{current}번은 번외이거나 채점 준비 중인 문제라 오늘부터 다른 문제로 바꿉니다.")
         else:
             print(f"{current}번의 해결 기록을 저장소와 solved.ac 활동 피드에서 찾지 못했습니다.")
             return picks

@@ -58,10 +58,19 @@ class CandidatesTest(unittest.TestCase):
         page = {"problems": [problem(16647, 1, 900, official=False), problem(20000, 1, 50),
                              problem(30000, 2, 999)],
                 "pageSize": 50, "total": 3}
-        with mock.patch.object(candidates_module, "_get_json", return_value=page):
+        with mock.patch.object(candidates_module, "_get_json", return_value=page),                 mock.patch.object(candidates_module, "is_preparing", return_value=False):
             eligible, unofficial = candidates_module.candidates("id", "secret", {})
         self.assertEqual(eligible, {20000: 50})
         self.assertEqual(unofficial, {16647})
+
+    def test_preparing_problems_are_never_candidates(self):
+        # BOJ 10843 shows 채점 준비 중; if it fills its tier, look one tier up.
+        page = {"problems": [problem(10843, 1, 900), problem(30000, 2, 999)],
+                "pageSize": 50, "total": 2}
+        with mock.patch.object(candidates_module, "_get_json", return_value=page),                 mock.patch.object(candidates_module, "is_preparing", side_effect=lambda pid: pid == 10843):
+            eligible, unofficial = candidates_module.candidates("id", "secret", {})
+        self.assertEqual(eligible, {30000: 999})
+        self.assertEqual(unofficial, {10843})
 
 
 if __name__ == "__main__":
