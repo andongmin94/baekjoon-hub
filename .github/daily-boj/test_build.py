@@ -96,6 +96,17 @@ class CandidatesTest(unittest.TestCase):
 
 
 class MilestonesTest(unittest.TestCase):
+    def test_only_a_new_boj_id_triggers_the_hundredth_solve(self):
+        uploads = dict.fromkeys(range(1, 100))
+        previous = {"totalSolved": 99}
+        for solved_ids, expected in [([99], []), ([99, 100], ["백준 100문제 해결"])]:
+            page = {"problems": [problem(pid, 3, 10) for pid in solved_ids],
+                    "pageSize": 50, "total": len(solved_ids)}
+            with self.subTest(solved_ids=solved_ids), mock.patch.object(candidates_module, "_get_json", return_value=page):
+                count = candidates_module.total_solved("id", "secret", uploads)
+                current = {"totalSolved": count, "recap": {"day": "2026-12-10"}}
+                self.assertEqual(milestones(previous, current), expected)
+
     def test_crossing_milestones_then_solving_more_keeps_each_message_once_until_six(self):
         previous = {"progress": {"level": 3, "name": "Bronze III", "solved": 99, "total": 100},
                     "totalSolved": 1299, "profile": {"streak": 99, "tier": {"level": 1}}}
