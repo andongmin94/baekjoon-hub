@@ -14,7 +14,7 @@ from typing import NamedTuple
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from candidates import USER_AGENT, candidates, profile_appearance, solved_at
+from candidates import USER_AGENT, boj_solved_count, candidates, level_progress, profile_appearance, solved_at
 
 
 KST = timezone(timedelta(hours=9))
@@ -69,7 +69,7 @@ def recap_for_day(submissions, today):
     }
 
 
-def previous_picks(base_url, today):
+def previous_data(base_url, today):
     url = base_url.rstrip("/") + "/picks.json?run=" + os.environ["GITHUB_RUN_ID"]
     try:
         with urlopen(url, timeout=25) as response:
@@ -79,13 +79,43 @@ def previous_picks(base_url, today):
             picks = published["picks"]
             if published.get("rule") != "until-solved":
                 # Discard the old daily rotation's unearned advance.
-                return {day: pid for day, pid in picks.items() if day <= today.isoformat()}
-            return picks
+                published["picks"] = {day: pid for day, pid in picks.items() if day <= today.isoformat()}
+            return published
     except HTTPError as error:
         # The first deployment has no published history yet.
         if error.code == 404:
             return {}
         raise
+
+
+def milestones(previous, data):
+    # Later submissions on the same recommendation day keep the earlier celebrations.
+    recap = previous.get("recap", {})
+    messages = list(recap.get("milestones", [])) if recap.get("day") == data["recap"]["day"] else []
+    old = previous.get("progress")
+    current = data.get("progress")
+    if old and current and old["solved"] < old["total"]:
+        if current["level"] > old["level"] or (
+            current["level"] == old["level"] and current["solved"] == current["total"]
+        ):
+            messages.append(f'{old["name"]} 한국어 문제 모두 해결')
+
+    count = data.get("bojSolvedCount")
+    if count is not None and "bojSolvedCount" in previous:
+        for hundred in range(previous["bojSolvedCount"] // 100 + 1, count // 100 + 1):
+            messages.append(f"백준 {hundred * 100:,}문제 해결")
+
+    profile = data.get("profile", {})
+    before = previous.get("profile", {})
+    if profile:
+        streak = profile["streak"]
+        if (profile["countedToday"] and streak > before.get("streak", streak)
+                and (streak in (7, 30, 50) or streak % 100 == 0 or streak % 365 == 0)):
+            messages.append(f"solved.ac 스트릭 {streak:,}일 달성")
+        tier = profile["tier"]
+        if tier["level"] > before.get("tier", {}).get("level", tier["level"]):
+            messages.append(f'{tier["name"]} 승급')
+    return list(dict.fromkeys(messages))
 
 
 def completion_time(problem, submissions, client_id, secret, now):
@@ -173,9 +203,9 @@ def main():
     client_id = os.environ.get("SOLVED_AC_CLIENT_ID", "")
     secret = os.environ.get("SOLVED_AC_CLIENT_SECRET", "")
     submissions = solved_in_repository()
-    eligible, unofficial = candidates(client_id, secret, submissions)
-    previous = previous_picks(os.environ["PAGES_URL"], today)
-    picks = daily_plan(today, previous, eligible,
+    eligible, unofficial, level, excluded = candidates(client_id, secret, submissions)
+    previous = previous_data(os.environ["PAGES_URL"], today)
+    picks = daily_plan(today, previous.get("picks", {}), eligible,
                        lambda pid: completion_time(pid, submissions, client_id, secret, now),
                        unofficial)
     data = {"source": "api", "rule": "until-solved", "picks": picks,
@@ -185,6 +215,18 @@ def main():
     profile = publish_profile(output, client_id, secret)
     if profile is not None:
         data["profile"] = profile
+    # If even the last eligible problem was solved, show its completed tier.
+    level = level or previous.get("progress", {}).get("level")
+    if level:
+        try:
+            data["progress"] = level_progress(client_id, secret, level, excluded[level], len(eligible))
+        except ValueError as error:
+            print(f"난이도 진행도를 불러오지 못했습니다: {error}")
+    try:
+        data["bojSolvedCount"] = boj_solved_count(client_id, secret)
+    except ValueError as error:
+        print(f"백준 해결 수를 불러오지 못했습니다: {error}")
+    data["recap"]["milestones"] = milestones(previous, data)
     shutil.copyfile(source / "index.html", output / "index.html")
     (output / "picks.json").write_text(
         json.dumps(data, ensure_ascii=False),

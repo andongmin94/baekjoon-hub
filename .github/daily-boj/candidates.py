@@ -1,8 +1,9 @@
 """andongmin94의 한국어 미해결 백준 문제 중 가장 낮은 티어를 찾는다."""
 
-import json
+from collections import Counter
 from datetime import datetime
 from http.client import HTTPException
+import json
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -13,7 +14,10 @@ BOJ_PROBLEM_URL = "https://www.acmicpc.net/problem/"
 PREPARING_LABEL = "problem-label-preparing"
 USER_AGENT = "baekjoon-hub-daily/1.0 (+https://github.com/andongmin94/baekjoon-hub)"
 HANDLE = "andongmin94"
-QUERY = f"lang:ko oj:boj -solved_by:{HANDLE} tier:b5..r1"
+KOREAN_BOJ = "lang:ko oj:boj"
+QUERY = f"{KOREAN_BOJ} -solved_by:{HANDLE} tier:b5..r1"
+GROUPS = ("Bronze", "Silver", "Gold", "Platinum", "Diamond", "Ruby")
+RANKS = ("V", "IV", "III", "II", "I")
 
 
 def _get_json(client_id, client_secret, path, params):
@@ -71,6 +75,26 @@ def is_preparing(problem_id):
     return PREPARING_LABEL in page
 
 
+def level_name(level):
+    group, rank = divmod(level - 1, 5)
+    return f"{GROUPS[group]} {RANKS[rank]}"
+
+
+def level_progress(client_id, client_secret, level, excluded, remaining):
+    group, rank = divmod(level - 1, 5)
+    code = GROUPS[group][0].lower() + str(5 - rank)
+    # The full tier total is independent of solved.ac's delay after a new upload.
+    result = _get_json(client_id, client_secret, "problems", {"q": f"{KOREAN_BOJ} tier:{code}"})
+    total = result["total"] - excluded
+    if not total or total < remaining:
+        raise ValueError("해당 난이도의 전체 문제 수가 추천 목록과 일치하지 않습니다.")
+    return {"level": level, "name": level_name(level), "solved": total - remaining, "total": total}
+
+
+def boj_solved_count(client_id, client_secret):
+    return _get_json(client_id, client_secret, "problems", {"q": f"oj:boj solved_by:{HANDLE}"})["total"]
+
+
 def profile_appearance(client_id, client_secret):
     profile = _get_json(client_id, client_secret, f"users/{HANDLE}", {"lang": "ko"})
     level = profile["tier"] or 0
@@ -82,14 +106,13 @@ def profile_appearance(client_id, client_secret):
     elif level == 31:
         tier_name = "Master"
     else:
-        group, rank = divmod(level - 1, 5)
-        groups = ("Bronze", "Silver", "Gold", "Platinum", "Diamond", "Ruby")
-        ranks = ("V", "IV", "III", "II", "I")
-        tier_name = f"{groups[group]} {ranks[rank]}"
+        tier_name = level_name(level)
     background = profile["background"]
     badge = profile["badge"]
     return {
-        "tier": {"name": tier_name, "imageUrl": f"https://cdn.solved.ac/assets/tier/{icon}.svg"},
+        "tier": {"level": level, "name": tier_name, "imageUrl": f"https://cdn.solved.ac/assets/tier/{icon}.svg"},
+        "streak": profile["currentStreak"],
+        "countedToday": profile["streakCountedToday"],
         "background": {
             "name": background["displayName"], "imageUrl": background["backgroundImageUrl"],
             "preview": background["thumbnailPlaceholder"],
@@ -126,11 +149,13 @@ def candidates(client_id, client_secret, solved):
     BOJ 번외 (BOJ lists their solves apart from 맞은 문제 and solved.ac never
     marks them solved, so a solve could only be noticed through a BaekjoonHub
     upload), and ones BOJ marks 채점 준비 중, which cannot be submitted.
+    Keep counts by level so lower tiers never reduce the current tier's total.
     """
     solved_ids = {int(problem_id) for problem_id in solved}
     minimum_level = None
     eligible = {}
     unofficial = set()
+    excluded = Counter()
     reported_missing_field = False
     page = 1
     while True:
@@ -140,7 +165,7 @@ def candidates(client_id, client_secret, solved):
         for problem in result["problems"]:
             level = problem["level"]
             if minimum_level is not None and level > minimum_level:
-                return eligible, unofficial
+                return eligible, unofficial, minimum_level, excluded
             boj_ids = _boj_ids(problem)
             if "givesNoRating" not in problem and not reported_missing_field:
                 print("solved.ac 문제 정보에 givesNoRating 필드가 없어 번외 문제를 거를 수 없습니다: "
@@ -150,6 +175,7 @@ def candidates(client_id, client_secret, solved):
             if problem.get("givesNoRating"):
                 print(f"레이팅 불가 문제 {sorted(boj_ids)}를 건너뜁니다: {problem.get('noRatingReasons')}")
                 unofficial.update(boj_ids)
+                excluded[level] += 1
                 continue
             if not boj_ids or not boj_ids.isdisjoint(solved_ids):
                 continue
@@ -157,9 +183,10 @@ def candidates(client_id, client_secret, solved):
             if is_preparing(pid):
                 print(f"채점 준비 중인 문제 {pid}번을 건너뜁니다: {problem.get('noRatingWarnings')}")
                 unofficial.update(boj_ids)
+                excluded[level] += 1
                 continue
             minimum_level = level
             eligible[pid] = max(eligible.get(pid, 0), problem["solvedUserCount"])
         if not result["problems"] or page * result["pageSize"] >= result["total"]:
-            return eligible, unofficial
+            return eligible, unofficial, minimum_level, excluded
         page += 1

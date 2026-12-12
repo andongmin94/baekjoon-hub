@@ -14,7 +14,7 @@
         '나눔고딕', '맑은고딕', 'Helvetica Neue', Helvetica, Arial, sans-serif,
         'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol';
     }
-    body { margin: 0; padding: 16vh 20px 2rem; }
+    body { margin: 0; padding: clamp(2rem, 100vh - 44rem, 16vh) 20px 2rem; }
     main { max-width: 30rem; margin: 0 auto; }
     .profile { margin-bottom: 1.4rem; }
     .profile-background {
@@ -25,7 +25,7 @@
     .profile-background:not([hidden]) + .profile-items:not(:empty) { margin-top: .55rem; }
     .profile-item { display: inline-flex; align-items: center; gap: .4rem; font-size: .9rem; }
     .profile-icon { width: 1.4rem; height: 1.4rem; object-fit: contain; }
-    h1 { margin: 0; font-size: 1.75rem; line-height: 1.25; font-weight: 400; }
+    h1 { margin: 0; font-size: clamp(1.4rem, 7.4vw, 1.75rem); line-height: 1.25; font-weight: 400; word-break: keep-all; }
     p { margin: .65rem 0; word-break: keep-all; }
     nav { display: grid; gap: .4rem; justify-items: start; }
     a { color: #075b96; text-underline-offset: .18em; }
@@ -36,6 +36,26 @@
       font-weight: 700; text-decoration: none;
     }
     .primary:focus-visible { outline-color: #347fb5; }
+    #milestones {
+      margin: 1rem 0; padding: .55rem .8rem; list-style: none;
+      color: #764b03; background: #fff7dd; border-radius: .35rem;
+      font-size: .9375rem; font-weight: 700;
+    }
+    #milestones li { display: flex; align-items: center; gap: .55rem; }
+    #milestones li::before { content: '🏆'; }
+    #progress { margin-top: 1.1rem; }
+    .progress-row { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
+    #progress-title { margin: 0; font-size: 1.125rem; font-weight: 400; }
+    #progress-percent { color: #075b96; }
+    #progress-counts { font-size: .875rem; color: #536171; font-variant-numeric: tabular-nums; }
+    progress {
+      display: block; width: 100%; height: .5rem; margin: .45rem 0;
+      appearance: none; border: none; border-radius: 1rem; overflow: hidden;
+      background: #e5edf3; color: #0076b9;
+    }
+    progress::-webkit-progress-bar { background: transparent; }
+    progress::-webkit-progress-value { background: currentColor; }
+    progress::-moz-progress-bar { background: currentColor; }
     #recap { margin-top: 1.75rem; }
     .recap-heading {
       display: flex; align-items: baseline; justify-content: space-between;
@@ -54,9 +74,11 @@
     }
     .problem-number { flex: none; font-variant-numeric: tabular-nums; }
     @media (prefers-color-scheme: dark) {
-      a { color: #8bc9ff; }
+      a, #progress-percent { color: #8bc9ff; }
+      #milestones { color: #ffda82; background: #362d18; }
+      progress { color: #8bc9ff; background: #3b4752; }
       .primary { background: #8bc9ff; color: #102234; }
-      #solved-count, .problem-number { color: #b1beca; }
+      #solved-count, .problem-number, #progress-counts { color: #b1beca; }
       .recap-heading, #solved-list li { border-bottom-color: #44515b; }
     }
     [hidden] { display: none; }
@@ -69,9 +91,21 @@
       <div id="profile-items" class="profile-items"></div>
     </div>
     <h1 id="heading">오늘의 백준</h1>
+    <ul id="milestones" aria-label="오늘의 기념일" hidden></ul>
     <p id="status" role="status">오늘의 추천을 확인하고 있어요.</p>
     <a id="extra" class="primary" hidden>다음 문제 풀기</a>
     <a id="problem" hidden>백준에서 문제 열기</a>
+    <section id="progress" aria-labelledby="progress-title" hidden>
+      <div class="progress-row">
+        <h2 id="progress-title"></h2>
+        <strong id="progress-percent"></strong>
+      </div>
+      <progress id="progress-bar" aria-labelledby="progress-title"></progress>
+      <div class="progress-row" id="progress-counts">
+        <span id="progress-solved"></span>
+        <span id="progress-remaining"></span>
+      </div>
+    </section>
     <section id="recap" aria-labelledby="recap-title" hidden>
       <div class="recap-heading">
         <h2 id="recap-title">오늘 푼 문제</h2>
@@ -125,7 +159,32 @@
       document.getElementById('profile').hidden = cover.hidden && !items.childElementCount;
     }
 
+    function showProgress(progress) {
+      if (!progress) return;
+      const {name, solved, total} = progress;
+      const bar = document.getElementById('progress-bar');
+      bar.max = total;
+      bar.value = solved;
+      const percent = Math.floor(solved * 1000 / total) / 10;
+      document.getElementById('progress-title').textContent = name + ' 한국어 문제';
+      document.getElementById('progress-percent').textContent = percent + '%';
+      document.getElementById('progress-solved').textContent =
+        solved.toLocaleString('ko-KR') + ' / ' + total.toLocaleString('ko-KR') + '문제 해결';
+      document.getElementById('progress-remaining').textContent = solved === total
+        ? '모두 해결' : (total - solved).toLocaleString('ko-KR') + '문제 남음';
+      document.getElementById('progress').hidden = false;
+    }
+
     function showRecap(recap, today, currentId) {
+      const milestones = document.getElementById('milestones');
+      if (recap?.day === today && recap.milestones?.length) {
+        for (const message of recap.milestones) {
+          const item = document.createElement('li');
+          item.textContent = message;
+          milestones.append(item);
+        }
+        milestones.hidden = false;
+      }
       const problems = recap?.day === today ? recap.solved : [];
       const list = document.getElementById('solved-list');
       if (!problems.some(problem => problem.id === currentId)) {
@@ -172,6 +231,7 @@
           document.getElementById('heading').textContent = '오늘 문제는 이미 풀었어요';
           problemLink.hidden = true;
           showProfile(data.profile);
+          showProgress(data.progress);
           showRecap(data.recap, today, id);
           const extraId = data.picks[nextDay];
           if (Number.isSafeInteger(extraId) && extraId > 0 && extraId !== id) {

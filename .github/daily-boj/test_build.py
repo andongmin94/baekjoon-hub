@@ -5,7 +5,7 @@ import unittest
 from unittest import mock
 
 import candidates as candidates_module
-from build import KST, daily_plan
+from build import KST, daily_plan, milestones, recommendation_day
 
 
 class DailyPlanTest(unittest.TestCase):
@@ -58,19 +58,59 @@ class CandidatesTest(unittest.TestCase):
         page = {"problems": [problem(16647, 1, 900, official=False), problem(20000, 1, 50),
                              problem(30000, 2, 999)],
                 "pageSize": 50, "total": 3}
-        with mock.patch.object(candidates_module, "_get_json", return_value=page),                 mock.patch.object(candidates_module, "is_preparing", return_value=False):
-            eligible, unofficial = candidates_module.candidates("id", "secret", {})
+        with mock.patch.object(candidates_module, "_get_json", return_value=page), \
+                mock.patch.object(candidates_module, "is_preparing", return_value=False):
+            eligible, unofficial, level, excluded = candidates_module.candidates("id", "secret", {})
         self.assertEqual(eligible, {20000: 50})
         self.assertEqual(unofficial, {16647})
+        self.assertEqual(excluded[level], 1)
 
     def test_preparing_problems_are_never_candidates(self):
         # BOJ 10843 shows 채점 준비 중; if it fills its tier, look one tier up.
         page = {"problems": [problem(10843, 1, 900), problem(30000, 2, 999)],
                 "pageSize": 50, "total": 2}
-        with mock.patch.object(candidates_module, "_get_json", return_value=page),                 mock.patch.object(candidates_module, "is_preparing", side_effect=lambda pid: pid == 10843):
-            eligible, unofficial = candidates_module.candidates("id", "secret", {})
+        with mock.patch.object(candidates_module, "_get_json", return_value=page), \
+                mock.patch.object(candidates_module, "is_preparing", side_effect=lambda pid: pid == 10843):
+            eligible, unofficial, level, excluded = candidates_module.candidates("id", "secret", {})
         self.assertEqual(eligible, {30000: 999})
         self.assertEqual(unofficial, {10843})
+        self.assertEqual(level, 2)
+        self.assertEqual(excluded[level], 0)
+
+    def test_progress_uses_the_same_exclusions_and_uploads_as_the_pick(self):
+        page = {"problems": [problem(1, 1, 10, False), problem(2, 3, 11, False),
+                             problem(3, 3, 12), problem(4, 3, 13), problem(5, 3, 14)],
+                "pageSize": 50, "total": 5}
+        with mock.patch.object(candidates_module, "_get_json", side_effect=[page, {"total": 102}]) as get, \
+                mock.patch.object(candidates_module, "is_preparing", side_effect=lambda pid: pid == 3):
+            eligible, _, level, excluded = candidates_module.candidates("id", "secret", {4})
+            stats = candidates_module.level_progress("id", "secret", level, excluded[level], len(eligible))
+        self.assertEqual(get.call_args.args[-1], {"q": "lang:ko oj:boj tier:b3"})
+        self.assertEqual(stats, {"level": 3, "name": "Bronze III", "solved": 99, "total": 100})
+
+
+class MilestonesTest(unittest.TestCase):
+    def test_crossing_milestones_then_solving_more_keeps_each_message_once_until_six(self):
+        previous = {"progress": {"level": 3, "name": "Bronze III", "solved": 99, "total": 100},
+                    "bojSolvedCount": 1299, "profile": {"streak": 99, "tier": {"level": 1}}}
+        day = recommendation_day(datetime(2026, 12, 13, 5, 59, tzinfo=KST))
+        current = {"progress": {"level": 4, "name": "Bronze II", "solved": 10, "total": 100},
+                   "bojSolvedCount": 1301, "recap": {"day": day.isoformat()},
+                   "profile": {"streak": 100, "countedToday": True, "tier": {"level": 2, "name": "Bronze IV"}}}
+        self.assertEqual(milestones({}, current), [])
+        messages = milestones(previous, current)
+        self.assertEqual(messages, ["Bronze III 한국어 문제 모두 해결", "백준 1,300문제 해결",
+                                    "solved.ac 스트릭 100일 달성", "Bronze IV 승급"])
+        current["recap"]["milestones"] = messages
+        self.assertEqual(milestones(current, dict(current, bojSolvedCount=1302)), messages)
+        tomorrow = recommendation_day(datetime(2026, 12, 13, 6, tzinfo=KST))
+        self.assertEqual(milestones(current, dict(current, recap={"day": tomorrow.isoformat()})), [])
+
+    def test_final_tier_completion_only_celebrated_once(self):
+        partial = {"level": 30, "name": "Ruby I", "solved": 9, "total": 10}
+        full = {"progress": dict(partial, solved=10), "recap": {"day": "2026-12-12"}}
+        self.assertEqual(milestones({"progress": partial}, full), ["Ruby I 한국어 문제 모두 해결"])
+        self.assertEqual(milestones(full, full), [])
 
 
 if __name__ == "__main__":
