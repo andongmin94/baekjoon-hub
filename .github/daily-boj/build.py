@@ -14,7 +14,7 @@ from typing import NamedTuple
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from candidates import USER_AGENT, boj_solved_count, candidates, level_progress, profile_appearance, solved_at
+from candidates import USER_AGENT, candidates, level_progress, profile_appearance, solved_at, total_solved
 
 
 KST = timezone(timedelta(hours=9))
@@ -100,9 +100,9 @@ def milestones(previous, data):
         ):
             messages.append(f'{old["name"]} 한국어 문제 모두 해결')
 
-    count = data.get("bojSolvedCount")
-    if count is not None and "bojSolvedCount" in previous:
-        for hundred in range(previous["bojSolvedCount"] // 100 + 1, count // 100 + 1):
+    count = data.get("totalSolved")
+    if count is not None and "totalSolved" in previous:
+        for hundred in range(previous["totalSolved"] // 100 + 1, count // 100 + 1):
             messages.append(f"백준 {hundred * 100:,}문제 해결")
 
     profile = data.get("profile", {})
@@ -223,7 +223,7 @@ def main():
         except ValueError as error:
             print(f"난이도 진행도를 불러오지 못했습니다: {error}")
     try:
-        data["bojSolvedCount"] = boj_solved_count(client_id, secret)
+        data["totalSolved"] = total_solved(client_id, secret, submissions)
     except ValueError as error:
         print(f"백준 해결 수를 불러오지 못했습니다: {error}")
     data["recap"]["milestones"] = milestones(previous, data)

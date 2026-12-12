@@ -54,6 +54,12 @@ def problem(pid, level, solvers, official=True):
 
 
 class CandidatesTest(unittest.TestCase):
+    def test_total_combines_old_uploads_and_all_solved_ac_pages_without_duplicates(self):
+        pages = [{"problems": [problem(pid, 2, 100)], "pageSize": 1, "total": 2} for pid in (2, 3)]
+        with mock.patch.object(candidates_module, "_get_json", side_effect=pages) as get:
+            self.assertEqual(candidates_module.total_solved("id", "secret", {1: None, 2: None}), 3)
+        self.assertEqual(get.call_args.args[-1], {"q": "oj:boj solved_by:andongmin94", "page": 2})
+
     def test_unofficial_problems_are_never_candidates(self):
         page = {"problems": [problem(16647, 1, 900, official=False), problem(20000, 1, 50),
                              problem(30000, 2, 999)],
@@ -92,17 +98,17 @@ class CandidatesTest(unittest.TestCase):
 class MilestonesTest(unittest.TestCase):
     def test_crossing_milestones_then_solving_more_keeps_each_message_once_until_six(self):
         previous = {"progress": {"level": 3, "name": "Bronze III", "solved": 99, "total": 100},
-                    "bojSolvedCount": 1299, "profile": {"streak": 99, "tier": {"level": 1}}}
+                    "totalSolved": 1299, "profile": {"streak": 99, "tier": {"level": 1}}}
         day = recommendation_day(datetime(2026, 12, 13, 5, 59, tzinfo=KST))
         current = {"progress": {"level": 4, "name": "Bronze II", "solved": 10, "total": 100},
-                   "bojSolvedCount": 1301, "recap": {"day": day.isoformat()},
+                   "totalSolved": 1301, "recap": {"day": day.isoformat()},
                    "profile": {"streak": 100, "countedToday": True, "tier": {"level": 2, "name": "Bronze IV"}}}
         self.assertEqual(milestones({}, current), [])
         messages = milestones(previous, current)
         self.assertEqual(messages, ["Bronze III 한국어 문제 모두 해결", "백준 1,300문제 해결",
                                     "solved.ac 스트릭 100일 달성", "Bronze IV 승급"])
         current["recap"]["milestones"] = messages
-        self.assertEqual(milestones(current, dict(current, bojSolvedCount=1302)), messages)
+        self.assertEqual(milestones(current, dict(current, totalSolved=1302)), messages)
         tomorrow = recommendation_day(datetime(2026, 12, 13, 6, tzinfo=KST))
         self.assertEqual(milestones(current, dict(current, recap={"day": tomorrow.isoformat()})), [])
 

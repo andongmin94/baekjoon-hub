@@ -91,8 +91,22 @@ def level_progress(client_id, client_secret, level, excluded, remaining):
     return {"level": level, "name": level_name(level), "solved": total - remaining, "total": total}
 
 
-def boj_solved_count(client_id, client_secret):
-    return _get_json(client_id, client_secret, "problems", {"q": f"oj:boj solved_by:{HANDLE}"})["total"]
+def _problems(client_id, client_secret, query, **params):
+    page = 1
+    while True:
+        result = _get_json(client_id, client_secret, "problems", {"q": query, "page": page, **params})
+        yield from result["problems"]
+        if not result["problems"] or page * result["pageSize"] >= result["total"]:
+            return
+        page += 1
+
+
+def total_solved(client_id, client_secret, submissions):
+    # solved.ac lacks older uploads, while BaekjoonHub can miss a submission.
+    ids = set(submissions)
+    for problem in _problems(client_id, client_secret, f"oj:boj solved_by:{HANDLE}"):
+        ids.update(_boj_ids(problem))
+    return len(ids)
 
 
 def profile_appearance(client_id, client_secret):
@@ -157,36 +171,29 @@ def candidates(client_id, client_secret, solved):
     unofficial = set()
     excluded = Counter()
     reported_missing_field = False
-    page = 1
-    while True:
-        result = _get_json(client_id, client_secret, "problems", {
-            "q": QUERY, "sort": "level", "direction": "asc", "page": page,
-        })
-        for problem in result["problems"]:
-            level = problem["level"]
-            if minimum_level is not None and level > minimum_level:
-                return eligible, unofficial, minimum_level, excluded
-            boj_ids = _boj_ids(problem)
-            if "givesNoRating" not in problem and not reported_missing_field:
-                print("solved.ac 문제 정보에 givesNoRating 필드가 없어 번외 문제를 거를 수 없습니다: "
-                      + ", ".join(sorted(problem)))
-                reported_missing_field = True
-            # solved.ac rates no BOJ 번외 problem (help.solved.ac/en/problem/level-unusual).
-            if problem.get("givesNoRating"):
-                print(f"레이팅 불가 문제 {sorted(boj_ids)}를 건너뜁니다: {problem.get('noRatingReasons')}")
-                unofficial.update(boj_ids)
-                excluded[level] += 1
-                continue
-            if not boj_ids or not boj_ids.isdisjoint(solved_ids):
-                continue
-            pid = min(boj_ids)
-            if is_preparing(pid):
-                print(f"채점 준비 중인 문제 {pid}번을 건너뜁니다: {problem.get('noRatingWarnings')}")
-                unofficial.update(boj_ids)
-                excluded[level] += 1
-                continue
-            minimum_level = level
-            eligible[pid] = max(eligible.get(pid, 0), problem["solvedUserCount"])
-        if not result["problems"] or page * result["pageSize"] >= result["total"]:
-            return eligible, unofficial, minimum_level, excluded
-        page += 1
+    for problem in _problems(client_id, client_secret, QUERY, sort="level", direction="asc"):
+        level = problem["level"]
+        if minimum_level is not None and level > minimum_level:
+            break
+        boj_ids = _boj_ids(problem)
+        if "givesNoRating" not in problem and not reported_missing_field:
+            print("solved.ac 문제 정보에 givesNoRating 필드가 없어 번외 문제를 거를 수 없습니다: "
+                  + ", ".join(sorted(problem)))
+            reported_missing_field = True
+        # solved.ac rates no BOJ 번외 problem (help.solved.ac/en/problem/level-unusual).
+        if problem.get("givesNoRating"):
+            print(f"레이팅 불가 문제 {sorted(boj_ids)}를 건너뜁니다: {problem.get('noRatingReasons')}")
+            unofficial.update(boj_ids)
+            excluded[level] += 1
+            continue
+        if not boj_ids or not boj_ids.isdisjoint(solved_ids):
+            continue
+        pid = min(boj_ids)
+        if is_preparing(pid):
+            print(f"채점 준비 중인 문제 {pid}번을 건너뜁니다: {problem.get('noRatingWarnings')}")
+            unofficial.update(boj_ids)
+            excluded[level] += 1
+            continue
+        minimum_level = level
+        eligible[pid] = max(eligible.get(pid, 0), problem["solvedUserCount"])
+    return eligible, unofficial, minimum_level, excluded

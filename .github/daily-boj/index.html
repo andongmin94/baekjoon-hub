@@ -165,7 +165,7 @@
       const bar = document.getElementById('progress-bar');
       bar.max = total;
       bar.value = solved;
-      const percent = Math.floor(solved * 1000 / total) / 10;
+      const percent = solved === total ? 100 : Math.min(99.9, Math.round(solved * 1000 / total) / 10);
       document.getElementById('progress-title').textContent = name + ' 한국어 문제';
       document.getElementById('progress-percent').textContent = percent + '%';
       document.getElementById('progress-solved').textContent =
