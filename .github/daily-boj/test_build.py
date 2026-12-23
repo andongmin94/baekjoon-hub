@@ -1,6 +1,8 @@
 """Run with: python -m unittest discover -s .github/daily-boj"""
 
+from base64 import b64encode
 from datetime import date, datetime
+import json
 import unittest
 from unittest import mock
 
@@ -65,7 +67,7 @@ class CandidatesTest(unittest.TestCase):
                              problem(30000, 2, 999)],
                 "pageSize": 50, "total": 3}
         with mock.patch.object(candidates_module, "_get_json", return_value=page), \
-                mock.patch.object(candidates_module, "is_preparing", return_value=False):
+                mock.patch.object(candidates_module, "skip_reason", return_value=None):
             eligible, unofficial, level, excluded = candidates_module.candidates("id", "secret", {})
         self.assertEqual(eligible, {20000: 50})
         self.assertEqual(unofficial, {16647})
@@ -76,7 +78,7 @@ class CandidatesTest(unittest.TestCase):
         page = {"problems": [problem(10843, 1, 900), problem(30000, 2, 999)],
                 "pageSize": 50, "total": 2}
         with mock.patch.object(candidates_module, "_get_json", return_value=page), \
-                mock.patch.object(candidates_module, "is_preparing", side_effect=lambda pid: pid == 10843):
+                mock.patch.object(candidates_module, "skip_reason", side_effect={10843: "채점 준비 중"}.get):
             eligible, unofficial, level, excluded = candidates_module.candidates("id", "secret", {})
         self.assertEqual(eligible, {30000: 999})
         self.assertEqual(unofficial, {10843})
@@ -88,11 +90,34 @@ class CandidatesTest(unittest.TestCase):
                              problem(3, 3, 12), problem(4, 3, 13), problem(5, 3, 14)],
                 "pageSize": 50, "total": 5}
         with mock.patch.object(candidates_module, "_get_json", side_effect=[page, {"total": 102}]) as get, \
-                mock.patch.object(candidates_module, "is_preparing", side_effect=lambda pid: pid == 3):
+                mock.patch.object(candidates_module, "skip_reason", side_effect={3: "채점 준비 중"}.get):
             eligible, _, level, excluded = candidates_module.candidates("id", "secret", {4})
             stats = candidates_module.level_progress("id", "secret", level, excluded[level], len(eligible))
         self.assertEqual(get.call_args.args[-1], {"q": "lang:ko oj:boj tier:b3"})
         self.assertEqual(stats, {"level": 3, "name": "Bronze III", "solved": 99, "total": 100})
+
+
+class KoreanStatementTest(unittest.TestCase):
+    russian = "<p>У Игната праздник! И по этому поводу ему подарили шоколадку.</p>"
+
+    def page(self, statement, languages=None):
+        page = (f'<section id="description"><h2>문제</h2><div id="problem_description" class="problem-text">'
+                f'{statement}</div></section>')
+        if languages:
+            encoded = b64encode(json.dumps(languages).encode()).decode()
+            page += f'<div id="problem-lang-base64" style="display:none;">{encoded}</div>'
+        return page
+
+    def test_only_foreign_statements_are_rejected(self):
+        korean = "<p>두 정수 A와 B를 입력받은 다음, A+B를 출력하시오.</p>"
+        for page, expected in [
+            (self.page(self.russian), False),  # BOJ 22150: Korean headings around a Russian statement
+            (self.page(korean), True),
+            (self.page(self.russian, [{"description": korean}]), True),
+            (self.page('<p><img src="statement.png"> N M</p>'), True),
+        ]:
+            with self.subTest(page=page):
+                self.assertEqual(candidates_module.has_korean_statement(page), expected)
 
 
 class MilestonesTest(unittest.TestCase):

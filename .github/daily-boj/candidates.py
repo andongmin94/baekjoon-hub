@@ -1,9 +1,12 @@
 """andongmin94의 한국어 미해결 백준 문제 중 가장 낮은 티어를 찾는다."""
 
+from base64 import b64decode
 from collections import Counter
 from datetime import datetime
+from html import unescape
 from http.client import HTTPException
 import json
+import re
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -63,16 +66,34 @@ def _boj_ids(problem):
     }
 
 
-def is_preparing(problem_id):
-    """Whether BOJ shows the 채점 준비 중 label, which solved.ac does not report."""
+def has_korean_statement(page):
+    """Whether a BOJ page has a Korean statement; solved.ac's lang:ko also matches some foreign ones."""
+    statement = "".join(re.findall(
+        r'<div id="problem_(?:description|input|output)"[^>]*>(.*?)</section>', page, re.S))
+    # The other languages of a 다국어 problem, hidden until the reader picks one.
+    for encoded in re.findall(r'id="problem-lang-base64"[^>]*>([^<]*)<', page):
+        statement += json.dumps(json.loads(b64decode(encoded)), ensure_ascii=False)
+    text = unescape(re.sub(r"<[^>]*>", " ", statement))
+    if re.search("[가-힣]", text):
+        return True
+    # An old Korean problem may be only an image, so require enough foreign text.
+    return sum(char.isalpha() for char in text) < 20
+
+
+def skip_reason(problem_id):
+    """Why BOJ's own page rules a problem out, which solved.ac does not report, or None."""
     request = Request(f"{BOJ_PROBLEM_URL}{problem_id}", headers={"User-Agent": USER_AGENT})
     try:
         with urlopen(request, timeout=12) as response:
             page = response.read().decode("utf-8", "replace")
     except (OSError, HTTPException) as error:
-        print(f"{problem_id}번의 BOJ 문제 페이지를 읽지 못해 채점 준비 중인지 확인하지 못했습니다: {error}")
-        return False
-    return PREPARING_LABEL in page
+        print(f"{problem_id}번의 BOJ 문제 페이지를 읽지 못해 채점 준비 중인지, 한국어인지 확인하지 못했습니다: {error}")
+        return None
+    if PREPARING_LABEL in page:
+        return "채점 준비 중"
+    if not has_korean_statement(page):
+        return "한국어 본문 없음"
+    return None
 
 
 def level_name(level):
@@ -162,7 +183,8 @@ def candidates(client_id, client_secret, solved):
     Also return the unpickable IDs seen on the way: unratable ones, which include
     BOJ 번외 (BOJ lists their solves apart from 맞은 문제 and solved.ac never
     marks them solved, so a solve could only be noticed through a BaekjoonHub
-    upload), and ones BOJ marks 채점 준비 중, which cannot be submitted.
+    upload), ones BOJ marks 채점 준비 중, which cannot be submitted, and ones
+    without a Korean statement.
     Keep counts by level so lower tiers never reduce the current tier's total.
     """
     solved_ids = {int(problem_id) for problem_id in solved}
@@ -189,8 +211,9 @@ def candidates(client_id, client_secret, solved):
         if not boj_ids or not boj_ids.isdisjoint(solved_ids):
             continue
         pid = min(boj_ids)
-        if is_preparing(pid):
-            print(f"채점 준비 중인 문제 {pid}번을 건너뜁니다: {problem.get('noRatingWarnings')}")
+        reason = skip_reason(pid)
+        if reason:
+            print(f"{pid}번을 건너뜁니다: {reason}")
             unofficial.update(boj_ids)
             excluded[level] += 1
             continue
