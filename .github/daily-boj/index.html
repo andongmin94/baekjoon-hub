@@ -114,7 +114,7 @@
       <ul id="solved-list"></ul>
     </section>
     <nav id="fallback" aria-label="추천을 확인할 수 없을 때" hidden>
-      <a href="https://solved.ac/problems?q=lang%3Ako%20oj%3Aboj%20-solved_by%3Aandongmin94%20tier%3Ab5..r1&amp;sort=level&amp;direction=asc">내가 아직 풀지 않은 한국어 문제 보기</a>
+      <a href="https://solved.ac/ko/problems?sort=level&amp;direction=asc&amp;lv=b5..r1&amp;solved=unsolved&amp;solvable=true&amp;rated=true&amp;oj=boj">solved.ac에서 안 푼 백준 문제 보기</a>
       <a href="https://github.com/andongmin94/baekjoon-hub/settings/secrets/actions">GitHub Actions 시크릿 설정</a>
     </nav>
     <noscript>자동으로 문제를 열려면 자바스크립트를 켜 주세요.</noscript>
@@ -166,7 +166,7 @@
       bar.max = total;
       bar.value = solved;
       const percent = solved === total ? 100 : Math.min(99.9, Math.round(solved * 1000 / total) / 10);
-      document.getElementById('progress-title').textContent = name + ' 한국어 문제';
+      document.getElementById('progress-title').textContent = name + ' 백준 문제';
       document.getElementById('progress-percent').textContent = percent + '%';
       document.getElementById('progress-solved').textContent =
         solved.toLocaleString('ko-KR') + ' / ' + total.toLocaleString('ko-KR') + '문제 해결';

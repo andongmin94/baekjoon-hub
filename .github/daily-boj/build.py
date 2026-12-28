@@ -98,7 +98,7 @@ def milestones(previous, data):
         if current["level"] > old["level"] or (
             current["level"] == old["level"] and current["solved"] == current["total"]
         ):
-            messages.append(f'{old["name"]} 한국어 문제 모두 해결')
+            messages.append(f'{old["name"]} 백준 문제 모두 해결')
 
     count = data.get("totalSolved")
     if count is not None and "totalSolved" in previous:
@@ -126,7 +126,7 @@ def completion_time(problem, submissions, client_id, secret, now):
     return record.at if record is not None else now
 
 
-def daily_plan(today, previous, eligible, get_completion, unofficial=frozenset()):
+def daily_plan(today, previous, eligible, get_completion):
     day = today.isoformat()
     picks = {date: pid for date, pid in previous.items() if date <= day}
     current = picks.get(max(picks, default=""))
@@ -140,20 +140,11 @@ def daily_plan(today, previous, eligible, get_completion, unofficial=frozenset()
             print(f"{current}번 해결 시각: {completed.isoformat()}")
             next_morning = recommendation_day(completed) + timedelta(days=1)
             effective = max(today, next_morning).isoformat()
-        elif current in unofficial:
-            # Nothing would ever prove a solve, so replace it from today.
-            print(f"{current}번은 번외이거나 채점 준비 중이거나 한국어 본문이 없는 문제라 오늘부터 다른 문제로 바꿉니다.")
         else:
-            print(f"{current}번의 해결 기록을 저장소와 solved.ac 활동 피드에서 찾지 못했습니다.")
-            return picks
+            print(f"{current}번은 최저 난이도 추천 대상에서 빠져 오늘부터 다른 문제로 바꿉니다.")
 
-    last_used = {pid: date for date, pid in sorted(picks.items())}
-    reserved = previous.get(effective)
     if eligible:
-        # Keep the existing tie-breakers when equally many users solved the problems.
-        picks[effective] = min(eligible, key=lambda pid: (
-            -eligible[pid], pid != reserved, last_used.get(pid, ""), pid,
-        ))
+        picks[effective] = eligible[0]
     elif current is not None:
         picks[effective] = None
     return picks
@@ -203,11 +194,10 @@ def main():
     client_id = os.environ.get("SOLVED_AC_CLIENT_ID", "")
     secret = os.environ.get("SOLVED_AC_CLIENT_SECRET", "")
     submissions = solved_in_repository()
-    eligible, unofficial, level, excluded = candidates(client_id, secret, submissions)
+    eligible, level = candidates(client_id, secret, submissions)
     previous = previous_data(os.environ["PAGES_URL"], today)
     picks = daily_plan(today, previous.get("picks", {}), eligible,
-                       lambda pid: completion_time(pid, submissions, client_id, secret, now),
-                       unofficial)
+                       lambda pid: completion_time(pid, submissions, client_id, secret, now))
     data = {"source": "api", "rule": "until-solved", "picks": picks,
             "recap": recap_for_day(submissions, today)}
     output = Path("_site")
@@ -219,7 +209,7 @@ def main():
     level = level or previous.get("progress", {}).get("level")
     if level:
         try:
-            data["progress"] = level_progress(client_id, secret, level, excluded[level], len(eligible))
+            data["progress"] = level_progress(client_id, secret, level, len(eligible))
         except ValueError as error:
             print(f"난이도 진행도를 불러오지 못했습니다: {error}")
     try:
