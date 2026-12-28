@@ -65,15 +65,20 @@ def level_name(level):
     return f"{GROUPS[group]} {RANKS[rank]}"
 
 
-def level_progress(client_id, client_secret, level, remaining):
+def total_solved(client_id, client_secret, filters="oj:boj"):
+    query = f"{filters} solved_by:{HANDLE}"
+    return _get_json(client_id, client_secret, "problems", {"q": query})["total"]
+
+
+def level_progress(client_id, client_secret, level):
     group, rank = divmod(level - 1, 5)
     code = GROUPS[group][0].lower() + str(5 - rank)
-    # The full tier total is independent of solved.ac's delay after a new upload.
-    result = _get_json(client_id, client_secret, "problems", {"q": f"{BOJ_FILTERS} tier:{code}"})
-    total = result["total"]
-    if not total or total < remaining:
-        raise ValueError("해당 난이도의 전체 문제 수가 추천 목록과 일치하지 않습니다.")
-    return {"level": level, "name": level_name(level), "solved": total - remaining, "total": total}
+    filters = f"{BOJ_FILTERS} tier:{code}"
+    total = _get_json(client_id, client_secret, "problems", {"q": filters})["total"]
+    solved = total_solved(client_id, client_secret, filters)
+    if not total or total < solved:
+        raise ValueError("해당 난이도의 전체 문제 수와 해결한 문제 수가 맞지 않습니다.")
+    return {"level": level, "name": level_name(level), "solved": solved, "total": total}
 
 
 def _problems(client_id, client_secret, query, **params):
@@ -84,14 +89,6 @@ def _problems(client_id, client_secret, query, **params):
         if not result["problems"] or page * result["pageSize"] >= result["total"]:
             return
         page += 1
-
-
-def total_solved(client_id, client_secret, submissions):
-    # solved.ac lacks older uploads, while BaekjoonHub can miss a submission.
-    ids = set(submissions)
-    for problem in _problems(client_id, client_secret, f"oj:boj solved_by:{HANDLE}"):
-        ids.update(_boj_ids(problem))
-    return len(ids)
 
 
 def profile_appearance(client_id, client_secret):
@@ -120,39 +117,40 @@ def profile_appearance(client_id, client_secret):
     }
 
 
-def solved_at(client_id, client_secret, problem_id):
-    """Return the latest solve timestamp, or None if the problem is unsolved."""
+def solved_since(client_id, client_secret, start):
+    """Latest BOJ solves since the 06:00 boundary, newest first."""
     params = {"limit": 500}
+    solved = {}
+    seen = set()
     while True:
         feed = _get_json(client_id, client_secret, f"users/{HANDLE}/activity/feed", params)
         for event in feed["events"]:
-            if event["type"] not in ("solved", "unsolved") or event["problem"] is None:
-                continue
-            if problem_id not in _boj_ids(event["problem"]):
-                continue
-            if event["type"] == "unsolved":
-                return None
             timestamp = datetime.fromisoformat(event["occurredAt"].replace("Z", "+00:00"))
             if timestamp.utcoffset() is None:
                 raise ValueError("solved.ac의 해결 기록에 시간대가 없습니다.")
-            return timestamp
+            if timestamp < start:
+                return solved
+            problem = event["problem"]
+            if event["type"] not in ("solved", "unsolved") or problem is None:
+                continue
+            ids = _boj_ids(problem)
+            if not ids or not ids.isdisjoint(seen):
+                continue
+            # The newest event wins, including a solve revoked after a rejudge.
+            seen.update(ids)
+            if event["type"] == "solved":
+                titles = [t for t in problem["titles"] if t["ojId"] == "boj"]
+                title = next((t for t in titles if t["language"] == "ko"), titles[0] if titles else None)
+                solved[min(ids)] = title["title"] if title else None
         if not feed["nextCursor"]:
-            return None
+            return solved
         params["before"] = feed["nextCursor"]
 
 
-def candidates(client_id, client_secret, solved):
-    """Keep solved.ac's order within the lowest tier left after checking uploads."""
-    solved_ids = {int(problem_id) for problem_id in solved}
-    minimum_level = None
-    eligible = []
+def first_unsolved(client_id, client_secret):
+    """Use the first BOJ problem in solved.ac's ascending difficulty order."""
     for problem in _problems(client_id, client_secret, QUERY, sort="level", direction="asc"):
-        level = problem["level"]
-        if minimum_level is not None and level > minimum_level:
-            break
-        boj_ids = _boj_ids(problem)
-        if problem["givesNoRating"] or not boj_ids or not boj_ids.isdisjoint(solved_ids):
-            continue
-        minimum_level = level
-        eligible.append(min(boj_ids))
-    return list(dict.fromkeys(eligible)), minimum_level
+        ids = _boj_ids(problem)
+        if ids and not problem["givesNoRating"]:
+            return min(ids), problem["level"]
+    return None, None

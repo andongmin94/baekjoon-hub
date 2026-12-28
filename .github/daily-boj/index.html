@@ -166,7 +166,7 @@
       bar.max = total;
       bar.value = solved;
       const percent = solved === total ? 100 : Math.min(99.9, Math.round(solved * 1000 / total) / 10);
-      document.getElementById('progress-title').textContent = name + ' 백준 문제';
+      document.getElementById('progress-title').textContent = name + ' 백준 문제 · solved.ac 기준';
       document.getElementById('progress-percent').textContent = percent + '%';
       document.getElementById('progress-solved').textContent =
         solved.toLocaleString('ko-KR') + ' / ' + total.toLocaleString('ko-KR') + '문제 해결';

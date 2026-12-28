@@ -1,72 +1,29 @@
-"""Build the shared bookmark from the repository and the last published picks."""
+"""Build the shared bookmark from solved.ac and the last published picks."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from hashlib import sha256
 from http.client import HTTPException
 import json
 from mimetypes import guess_extension
 import os
 from pathlib import Path
-import re
 import shutil
-import subprocess
-from typing import NamedTuple
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from candidates import USER_AGENT, candidates, level_progress, profile_appearance, solved_at, total_solved
+from candidates import USER_AGENT, first_unsolved, level_progress, profile_appearance, solved_since, total_solved
 
 
 KST = timezone(timedelta(hours=9))
+DAY_START_HOUR = 6
 PROFILE_ASSETS = {
     "https://cdn.solved.ac/assets/tier/tsp.svg": "tier-e1ae9069314e.svg",
     "https://cdn.solved.ac/profile-bg/8dd4d11bb8452a56af9c377be652203d.png": "background-e310bb57ded5.png",
 }
 
 
-class Submission(NamedTuple):
-    at: datetime
-    title: str
-
-
 def recommendation_day(instant):
-    return (instant.astimezone(KST) - timedelta(hours=6)).date()
-
-
-def solved_in_repository():
-    names = subprocess.check_output(
-        ["git", "ls-tree", "-rz", "--name-only", "HEAD", "--", "백준"]
-    ).decode("utf-8").split("\0")
-    pattern = re.compile(r"^백준/[^/]+/(\d+)\.\s*([^/]+)")
-    submissions = {}
-    for name in names:
-        match = pattern.match(name)
-        if not match:
-            continue
-        pid = int(match[1])
-        previous = submissions.setdefault(pid, None)
-        if not name.endswith("/README.md"):
-            continue
-        text = Path(name).read_text(encoding="utf-8")
-        stamp = re.search(r"^### 제출 일자\s+(\d{4}년 \d{1,2}월 \d{1,2}일 \d{1,2}:\d{2}:\d{2})", text, re.M)
-        if stamp:
-            at = datetime.strptime(stamp[1], "%Y년 %m월 %d일 %H:%M:%S").replace(tzinfo=KST)
-            if previous is None or at < previous.at:
-                heading = re.match(rf"# \[[^\]]+\] (.+) - {pid}\s*$", text.splitlines()[0])
-                submissions[pid] = Submission(at, heading[1] if heading else match[2].strip())
-    return submissions
-
-
-def recap_for_day(submissions, today):
-    records = [
-        (pid, sub) for pid, sub in submissions.items()
-        if sub is not None and recommendation_day(sub.at) == today
-    ]
-    records.sort(key=lambda item: item[1].at, reverse=True)
-    return {
-        "day": today.isoformat(),
-        "solved": [{"id": pid, "title": sub.title} for pid, sub in records],
-    }
+    return (instant.astimezone(KST) - timedelta(hours=DAY_START_HOUR)).date()
 
 
 def previous_data(base_url, today):
@@ -118,35 +75,16 @@ def milestones(previous, data):
     return list(dict.fromkeys(messages))
 
 
-def completion_time(problem, submissions, client_id, secret, now):
-    if problem not in submissions:
-        return solved_at(client_id, secret, problem)
-    # Older uploads without a timestamp still prove completion as of this build.
-    record = submissions[problem]
-    return record.at if record is not None else now
-
-
-def daily_plan(today, previous, eligible, get_completion):
+def daily_plan(today, previous, first, solved_today):
     day = today.isoformat()
     picks = {date: pid for date, pid in previous.items() if date <= day}
     current = picks.get(max(picks, default=""))
-    effective = day
-    if current is not None:
-        if current in eligible:
-            print(f"{current}번은 solved.ac 검색에서 아직 안 푼 문제로 나옵니다.")
-            return picks
-        completed = get_completion(current)
-        if completed is not None:
-            print(f"{current}번 해결 시각: {completed.isoformat()}")
-            next_morning = recommendation_day(completed) + timedelta(days=1)
-            effective = max(today, next_morning).isoformat()
-        else:
-            print(f"{current}번은 최저 난이도 추천 대상에서 빠져 오늘부터 다른 문제로 바꿉니다.")
-
-    if eligible:
-        picks[effective] = eligible[0]
-    elif current is not None:
-        picks[effective] = None
+    if current == first:
+        return picks
+    # A solve today unlocks the next problem now and makes it official at 06:00.
+    if current in solved_today:
+        day = (today + timedelta(days=1)).isoformat()
+    picks[day] = first
     return picks
 
 
@@ -188,18 +126,18 @@ def publish_profile(output, client_id, secret):
 
 
 def main():
-    now = datetime.now(KST)
-    today = recommendation_day(now)
+    today = recommendation_day(datetime.now(KST))
+    start = datetime.combine(today, time(DAY_START_HOUR), KST)
     source = Path(__file__).parent
     client_id = os.environ.get("SOLVED_AC_CLIENT_ID", "")
     secret = os.environ.get("SOLVED_AC_CLIENT_SECRET", "")
-    submissions = solved_in_repository()
-    eligible, level = candidates(client_id, secret, submissions)
+    first, level = first_unsolved(client_id, secret)
+    solved_today = solved_since(client_id, secret, start)
     previous = previous_data(os.environ["PAGES_URL"], today)
-    picks = daily_plan(today, previous.get("picks", {}), eligible,
-                       lambda pid: completion_time(pid, submissions, client_id, secret, now))
+    picks = daily_plan(today, previous.get("picks", {}), first, solved_today)
+    recap = [{"id": pid, "title": title} for pid, title in solved_today.items()]
     data = {"source": "api", "rule": "until-solved", "picks": picks,
-            "recap": recap_for_day(submissions, today)}
+            "recap": {"day": today.isoformat(), "solved": recap}}
     output = Path("_site")
     output.mkdir(exist_ok=True)
     profile = publish_profile(output, client_id, secret)
@@ -209,11 +147,11 @@ def main():
     level = level or previous.get("progress", {}).get("level")
     if level:
         try:
-            data["progress"] = level_progress(client_id, secret, level, len(eligible))
+            data["progress"] = level_progress(client_id, secret, level)
         except ValueError as error:
             print(f"난이도 진행도를 불러오지 못했습니다: {error}")
     try:
-        data["totalSolved"] = total_solved(client_id, secret, submissions)
+        data["totalSolved"] = total_solved(client_id, secret)
     except ValueError as error:
         print(f"백준 해결 수를 불러오지 못했습니다: {error}")
     data["recap"]["milestones"] = milestones(previous, data)
