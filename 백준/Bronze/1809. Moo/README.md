@@ -1,14 +1,18 @@
 # [Bronze V] Moo - 1809 
 
-[문제 링크](https://www.acmicpc.net/problem/1809) 
+[문제 링크](https://acmicpc.net/problem/1809) 
 
 ### 성능 요약
 
-메모리: 98528 KB, 시간: 184 ms
+메모리: 85500 KB, 시간: 111 ms, 언어: Golfscript
 
 ### 분류
 
 구현
+
+### 제출 일자
+
+2026년 12월 30일 08:57:36
 
 ### 문제 설명
 
