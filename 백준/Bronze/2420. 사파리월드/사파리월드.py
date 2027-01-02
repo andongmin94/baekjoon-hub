@@ -1,3 +1,3 @@
-N, M = map(int, input().split())
+n, m = map(int, input().split())
 
-print(abs(N - M))
+print(abs(n - m))
